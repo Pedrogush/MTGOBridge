@@ -1,0 +1,62 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v1.0.0)"
+        required: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "9.0.x"
+
+      - name: Restore
+        run: dotnet restore MTGOBridge.csproj
+
+      - name: Publish (framework-dependent)
+        run: >
+          dotnet publish MTGOBridge.csproj
+          -c Release
+          -r win-x64
+          --self-contained false
+          -o publish
+
+      - name: Zip output
+        shell: pwsh
+        run: |
+          $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") {
+            "${{ github.event.inputs.tag }}"
+          } else {
+            "${{ github.ref_name }}"
+          }
+          Compress-Archive -Path publish\* -DestinationPath "MTGOBridge-$tag.zip"
+          echo "ZIP_NAME=MTGOBridge-$tag.zip" >> $env:GITHUB_ENV
+          echo "RELEASE_TAG=$tag" >> $env:GITHUB_ENV
+
+      - name: Create release and upload asset
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: MTGOBridge ${{ env.RELEASE_TAG }}
+          body: |
+            Framework-dependent Windows x64 build of MTGOBridge.
+
+            **Requires:** [.NET 9 Runtime](https://dotnet.microsoft.com/download/dotnet/9.0) installed on the target machine.
+
+            Install to `mtgo_integration/` inside the MTGO Tools app directory.
+          files: ${{ env.ZIP_NAME }}
+          draft: false
+          prerelease: false
